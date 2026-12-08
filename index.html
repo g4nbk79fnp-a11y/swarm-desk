@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarm Desk</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#0b1020;color:#edf2ff}
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:1050px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{margin:8px 0;font-size:28px}.sub{color:#9eabc9}
+.panel{background:#141d33;border:1px solid #2a3858;border-radius:16px;padding:16px;margin:14px 0}
+label{display:block;color:#b9c6e2;font-size:14px;margin:10px 0 6px}
+input,textarea,select{width:100%;background:#0b1428;color:#fff;border:1px solid #35476e;border-radius:10px;padding:12px;font:inherit}
+textarea{min-height:100px;resize:vertical}
+button{border:0;border-radius:10px;padding:12px 16px;background:#7c9cff;color:#081126;font-weight:700;font-size:15px}
+button.secondary{background:#283958;color:#eaf0ff}button:disabled{opacity:.5}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.agent{background:#0d172c;border:1px solid #2b3c61;padding:12px;border-radius:12px}.agent b{display:block}.agent small{color:#9eabc9}
+#log{white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}.status{font-size:13px;color:#a9badc}
+@media(max-width:620px){.row{grid-template-columns:1fr}body{padding:12px}}
+</style>
+</head>
+<body>
+<header><div><h1>🧠 Swarm Desk</h1><div class="sub">Ein Team aus KI-Agenten arbeitet gemeinsam an deiner Aufgabe.</div></div><div id="status" class="status">Verbinde mit Server …</div></header>
+<section class="panel">
+<h2>Deine Aufgabe</h2>
+<label for="task">Was soll das Agenten-Team erledigen?</label>
+<textarea id="task" placeholder="Zum Beispiel: Erstelle einen Lernplan für ..."></textarea>
+<div class="row">
+<div><label for="model">Groq-Modell-ID</label><input id="model" value="llama-3.3-70b-versatile"></div>
+<div><label for="rounds">Kritikrunden</label><select id="rounds"><option value="1">1 Runde</option><option value="2">2 Runden</option></select></div>
+</div>
+<p><button id="run">Agenten starten</button> <button id="stop" class="secondary" disabled>Stoppen</button> <button id="clear" class="secondary">Leeren</button></p>
+</section>
+<section class="panel"><h2>Dein Agenten-Team</h2><div class="agents">
+<div class="agent"><b>👑 CEO</b><small>Plant und fasst zusammen</small></div>
+<div class="agent"><b>🔎 Researcher</b><small>Erarbeitet Fakten und Ansätze</small></div>
+<div class="agent"><b>📊 Analyst</b><small>Prüft Logik und Zusammenhänge</small></div>
+<div class="agent"><b>🛡️ Red Team</b><small>Sucht Schwächen und Fehler</small></div>
+<div class="agent"><b>✅ Reviewer</b><small>Erstellt die Endfassung</small></div>
+</div></section>
+<section class="panel"><h2>Arbeitsprotokoll</h2><div id="log">Bereit. Gib eine Aufgabe ein und starte das Team.</div></section>
+<script>
+const $=id=>document.getElementById(id);
+let stopped=false;
+async function callAgent(role, task, context=""){
+ const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+  model:$("model").value.trim(),
+  messages:[{role:"system",content:`Du bist der ${role} in einem kooperierenden KI-Agententeam. Antworte auf Deutsch, präzise und sachlich. Kennzeichne Unsicherheit. Erfinde keine Quellen.`},
+  {role:"user",content:`HAUPTAUFGABE:\n${task}\n\nBISHERIGER KONTEXT:\n${context}\n\nArbeite deinen Auftrag aus.`}]
+ })});
+ const d=await r.json();if(!r.ok)throw new Error(d.error||"Anfrage fehlgeschlagen");return d.content;
+}
+function add(t){$("log").textContent += "\n\n"+t}
+$("clear").onclick=()=>{$("log").textContent="Protokoll geleert.";};
+$("stop").onclick=()=>{stopped=true;add("⏹ Stopp angefordert.");};
+$("run").onclick=async()=>{
+ const task=$("task").value.trim();if(!task){alert("Bitte zuerst eine Aufgabe eingeben.");return}
+ stopped=false;$("run").disabled=true;$("stop").disabled=false;$("log").textContent="🚀 Team startet …";
+ try{
+  add("👑 CEO – plant die Aufgabe …");const plan=await callAgent("CEO / Projektleitung","Erstelle einen kurzen Plan und teile die Aufgabe in Researcher- und Analyst-Aufträge auf.",task);
+  add("PLAN:\n"+plan);if(stopped)return;
+  add("🔎 Researcher und 📊 Analyst arbeiten parallel …");
+  const [research,analysis]=await Promise.all([
+   callAgent("Researcher","Recherchiere/erarbeite relevante Informationen, Beispiele und mögliche Quellen.",task+"\n\nPlan:\n"+plan),
+   callAgent("Analyst","Analysiere die Aufgabe unabhängig. Prüfe Annahmen, Struktur und mögliche Lösungen.",task+"\n\nPlan:\n"+plan)
+  ]);
+  add("RESEARCHER:\n"+research);add("ANALYST:\n"+analysis);if(stopped)return;
+  let critique="";
+  const rounds=Number($("rounds").value);
+  for(let i=1;i<=rounds;i++){
+   add(`🛡️ Red Team – Kritikrunde ${i} …`);
+   critique=await callAgent("Red Team / kritischer Prüfer","Finde sachliche Fehler, unbelegte Behauptungen, Lücken und Verbesserungen. Sei konstruktiv.",`Aufgabe: ${task}\nPlan: ${plan}\nResearch: ${research}\nAnalyse: ${analysis}\nVorherige Kritik: ${critique}`);
+   add("KRITIK:\n"+critique);if(stopped)return;
+  }
+  add("👑 CEO – überarbeitet und synthetisiert …");
+  const synthesis=await callAgent("CEO / Synthese","Führe die Ergebnisse zusammen und beantworte die Kritik. Erstelle einen klaren Entwurf.",`Aufgabe: ${task}\nPlan: ${plan}\nResearch: ${research}\nAnalyse: ${analysis}\nKritik: ${critique}`);
+  add("SYNTHESE:\n"+synthesis);if(stopped)return;
+  add("✅ Reviewer – prüft die Endfassung …");
+  const final=await callAgent("Reviewer / Qualitätskontrolle","Erstelle die endgültige, gut strukturierte Antwort. Korrigiere Fehler und nenne offene Unsicherheiten.",`Aufgabe: ${task}\nEntwurf: ${synthesis}\nKritik: ${critique}`);
+  add("🏁 FINALE ANTWORT:\n"+final);
+ }catch(e){add("❌ FEHLER: "+e.message)}
+ finally{$("run").disabled=false;$("stop").disabled=true}
+};
+fetch("/api/status").then(r=>r.json()).then(s=>$("status").textContent=s.keyConfigured?"Server verbunden · API-Key gesetzt":"Server verbunden · API-Key fehlt").catch(()=>$("status").textContent="Server nicht erreichbar");
+</script>
+</body></html>
